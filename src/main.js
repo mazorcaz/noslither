@@ -20,13 +20,22 @@ if (window.noslither) {
 	noslither.apply = function() {
 		noslither.zoom.apply();
 		noslither.bot.apply();
+		noslither.cw.apply();
 	}
 
 	document.addEventListener('keydown', e => {
-		if (playing && e.code == 'KeyC') {
-			noslither.active = !noslither.active;
-			noslither.apply();
-		}
+		if (playing) {
+			if (e.code == 'KeyC') {
+				noslither.active = !noslither.active;
+				noslither.apply();
+			} else if (e.code == 'KeyB') {
+				noslither.bot.active = !noslither.bot.active;
+				noslither.bot.apply();
+			} else if (e.code == 'KeyW') {
+				noslither.cw.active = !noslither.cw.active;
+				noslither.cw.apply();
+			}
+		} 
 	});
 
 	noslither.zoom = {};
@@ -43,7 +52,121 @@ if (window.noslither) {
 		if (noslither.zoom.factor > 5) noslither.zoom.factor = 5;
 		noslither.zoom.apply();
 	});
+	
+	noslither.cw = {};
+	noslither.cw.active = true;
+	noslither.cw.elem = document.createElement('canvas');
+	noslither.cw.elem.style.position = "absolute";
+	noslither.cw.elem.style.left = "0px";
+	noslither.cw.elem.style.top = "0px";
+	noslither.cw.elem.style.width = "100vw";
+	noslither.cw.elem.style.height = "100vh";
+	noslither.cw.elem.style.pointerEvents = "none";
+	noslither.cw.elem.style.zIndex = "100";
+	document.body.appendChild(noslither.cw.elem);
+	noslither.cw.ctx = noslither.cw.elem.getContext('2d');
+	noslither.cw.fn = function() {
+		noslither.cw.ctx.clearRect(0, 0, noslither.cw.elem.width, noslither.cw.elem.height);
+		if (!noslither.active || !noslither.cw.active) return;
+		requestAnimationFrame(noslither.cw.fn);
+		if (!playing) return;
+		
+		let ct = Date.now();
+		let secs = (ct - noslither.cw.lt) / 1000;
+		noslither.cw.lt = ct;
+		
+		let arcs = 0;
+		
+		for (let i=0; i<slithers.length; i++) {
+			let snake = slithers[i];
+			if (!snake) continue;
+			if (snake.id == slither.id) continue;
+			if (snake.dead_amt >= 0) continue;
+			
+			let angs = [];
 
+			for (let j=0; j<snake.pts.length; j++) {
+				let pt = snake.pts[j];
+				
+				let dx = pt.xx - slither.xx;
+				let dy = pt.yy - slither.yy;
+				
+				let ang = (Math.atan2(dy, dx) + 2 * Math.PI) % (2 * Math.PI);
+				
+				angs.push(ang);
+			}
+			
+			if (angs.length < 10) continue;
+			
+			angs.sort(function(a, b) { return a - b });
+			
+			let prevAng = angs[angs.length - 1];
+			let maxDiff = 0;
+			let maxLower = 0;
+			let maxHigher = 0;
+			
+			for (let j=0; j<angs.length; j++) {
+				let ang = angs[j];
+				let diff = (ang - prevAng + Math.PI * 2) % (Math.PI * 2);
+				if (diff > maxDiff) {
+					maxDiff = diff;
+					maxLower = prevAng;
+					maxHigher = ang;
+				}
+				prevAng = ang;
+			}
+			
+			if (maxDiff < Math.PI) {
+				let rad = Math.min(window.innerWidth, window.innerHeight) / 4;
+				rad *= 1 + 0.2 * arcs;
+				
+				noslither.cw.ctx.beginPath();
+				noslither.cw.ctx.arc(
+					window.innerWidth/2,
+					window.innerHeight/2,
+					rad,
+					maxHigher,
+					maxLower
+				);
+				noslither.cw.ctx.strokeStyle = snake.cs;
+				noslither.cw.ctx.lineWidth = 4;
+				noslither.cw.ctx.stroke();
+				
+				noslither.cw.ctx.beginPath();
+				for (let i=0; i<angs.length; i++) {
+					noslither.cw.ctx.moveTo(
+						window.innerWidth/2 + Math.cos(angs[i]) * rad,
+						window.innerHeight/2 + Math.sin(angs[i]) * rad
+					);
+					noslither.cw.ctx.arc(
+						window.innerWidth/2 + Math.cos(angs[i]) * rad,
+						window.innerHeight/2 + Math.sin(angs[i]) * rad,
+						10,
+						0,
+						2 * Math.PI
+					);
+				}
+				noslither.cw.ctx.fillStyle = snake.cs;
+				noslither.cw.ctx.fill();
+				
+				arcs++;
+			}
+		}
+
+	}
+	noslither.cw.apply = function() {
+		noslither.cw.resize();
+		noslither.cw.lt = Date.now();
+		if (noslither.active && noslither.cw.active) {
+			requestAnimationFrame(noslither.cw.fn);
+		}
+	}
+	noslither.cw.resize = function() {
+		noslither.cw.elem.width = window.innerWidth;
+		noslither.cw.elem.height = window.innerHeight;
+	}
+	window.addEventListener("resize", noslither.cw.resize);
+	
 	noslither.bot = {};
 	noslither.bot.active = false;
 	noslither.bot.food = null;
@@ -62,11 +185,13 @@ if (window.noslither) {
 
 		let minCost = Infinity;
 		let min = null;
-
-		let obstacles = [];
-		let threats = [];
-		let obx = 0;
-		let oby = 0;
+		
+		let leftc = 0;
+		let rightc = 0;
+		
+		let threatc = 0;
+		let threatx = 0;
+		let threaty = 0;
 
 		for (let i=0; i<slithers.length; i++) {
 			let snake = slithers[i];
@@ -74,44 +199,103 @@ if (window.noslither) {
 			if (snake.id == slither.id) continue;
 
 			let partRad = snake.sc * 29;
+			
+			let hdx = snake.xx - slither.xx;
+			let hdy = snake.yy - slither.yy;
+			let hdistance = Math.sqrt(hdx * hdx + hdy * hdy);
+			if (hdistance <= trad * 16 + partRad) {
+				threatc++;
+				threatx += hdx / hdistance;
+				threaty += hdy / hdistance;
+			}
+			
+			let buckets = new Uint8Array(64);
 
 			for (let j=0; j<snake.pts.length; j++) {
 
 				let pt = snake.pts[j];
 				let dx = pt.xx - slither.xx;
 				let dy = pt.yy - slither.yy;
+				
+				let ang = (Math.atan2(dy, dx) + 2 * Math.PI) % (2 * Math.PI);
+				let bid = Math.floor(ang * 64 / (2 * Math.PI)) & 63;
+				buckets[bid] = 1;
 
 				let distance = Math.sqrt(dx ** 2 + dy ** 2);
+				
+				let cos = Math.cos(slither.ang);
+				let sin = Math.sin(slither.ang);
+				let distanceLeftSqr = (slither.xx + sin * trad - pt.xx) ** 2 + (slither.yy - cos * trad - pt.yy) ** 2;
+				let distanceRightSqr = (slither.xx - sin * trad - pt.xx) ** 2 + (slither.yy + cos * trad - pt.yy) ** 2;
+				
+				let reach = trad + partRad + slither.sc * 29;
+				let reachSqr = reach * reach;
 
-				let thresh = 4;
-				if (pt.fx == 0 && pt.fy == 0) thresh = 6;
-				if (distance <= trad * thresh + partRad) {
-					obx += dx;
-					oby += dy;
-					obstacles.push(pt);
-					if (pt.fx == 0 && pt.fy == 0) console.log('threat');
+				if (distanceLeftSqr <= reachSqr) {
+					leftc++;
 				}
+				if (distanceRightSqr <= reachSqr) {
+					rightc++;
+				}
+			}
+			
+			let curBlocked = 0;
+			let maxBlocked = 0;
+			let bestEndIndex = 0;
+			for (let k=0; k<128; k++) {
+				let i = k & 63;
+				if (buckets[i] === 1) {
+					curBlocked++;
+					if (curBlocked > maxBlocked) {
+						maxBlocked = curBlocked;
+						bestEndIndex = i;
+					}
+				} else {
+					curBlocked = 0;
+				}
+			}
+			maxBlocked = Math.min(maxBlocked, 64);
+			
+			if (maxBlocked >= 32) {
+				console.log("encircled");
+				let ang = (bestEndIndex - maxBlocked/2 + 64) % 64;
+				ang = ang / 32 * Math.PI;
+				threatx += Math.cos(ang);
+				threaty += Math.sin(ang);
+				threatc++;
 			}
 		}
 
-		if (threats.length > 0 || obstacles.length > 0) {
+		if (leftc && rightc) {
 			console.log('escaping');
-			let angle = Math.atan2(-oby, -obx);
+			if (rightc <= leftc) {
+				kd_l = false;
+				kd_r = true;
+			} else {
+				kd_r = false;
+				kd_l = true;
+			}
+			return;
+		} else {
+			kd_l = false;
+			kd_r = false;
+		}
+		
+		if (threatc > 0) {
+			let angle = Math.atan2(-threaty, -threatx);
 			let diff = (angle - slither.ang);
 			diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-			if (true) {
-				if (Math.abs(diff) < 0.1) {
-					kd_l = false;
-					kd_r = false;
-				} else if (diff > 0) {
-					kd_l = false;
-					kd_r = true;
-				} else if (diff < 0) {
-					kd_r = false;
-					kd_l = true;
-				}
-				return;
+			if (Math.abs(diff) < 0.1) {
+				kd_l = false;
+				kd_r = false;
+			} else if (diff > 0) {
+				kd_l = false;
+				kd_r = true;
+			} else if (diff < 0) {
+				kd_r = false;
+				kd_l = true;
 			}
+			return;
 		}
 
 		for (let i=0; i<foods.length; i++) {
@@ -134,7 +318,7 @@ if (window.noslither) {
 			let diff = (angle - slither.ang);
 			diff = Math.atan2(Math.sin(diff), Math.cos(diff));
 
-			let cost = distance + Math.abs(diff * 10) - (food.sz ** 2) * 25;
+			let cost = distance + Math.abs(diff * 10) - (food.sz) * 200;
 			if (cost < minCost) {
 				minCost = cost;
 				min = food;
@@ -162,13 +346,6 @@ if (window.noslither) {
 			requestAnimationFrame(noslither.bot.fn);
 		}
 	}
-
-	document.addEventListener('keydown', e => {
-		if (e.code == 'KeyB') {
-			noslither.bot.active = !noslither.bot.active;
-			noslither.bot.apply();
-		}
-	})
 
 	window.resize = function() {
 		ww = Math.ceil(window.innerWidth);
