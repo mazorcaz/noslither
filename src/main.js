@@ -3,7 +3,7 @@
  * You can paste this into the console
  */
 
-if (window.noslither) {
+if (window.ns) {
 	throw new Error('tried to load noslither twice');
 }
 
@@ -15,65 +15,83 @@ if (window.noslither) {
 	}
 })(function() {
 
-	window.noslither = {};
-	noslither.active = true;
-	noslither.apply = function() {
-		noslither.zoom.apply();
-		noslither.bot.apply();
-		noslither.cw.apply();
+	window.ns = {};
+	ns.active = true;
+	ns.apply = function() {
+		ns.zoom.apply();
+		ns.bot.apply();
+		ns.cw.apply();
 	}
 
 	document.addEventListener('keydown', e => {
 		if (playing) {
 			if (e.code == 'KeyC') {
-				noslither.active = !noslither.active;
-				noslither.apply();
+				ns.active = !ns.active;
+				ns.apply();
 			} else if (e.code == 'KeyB') {
-				noslither.bot.active = !noslither.bot.active;
-				noslither.bot.apply();
+				ns.bot.active = !ns.bot.active;
+				ns.bot.apply();
 			} else if (e.code == 'KeyW') {
-				noslither.cw.active = !noslither.cw.active;
-				noslither.cw.apply();
+				ns.cw.active = !ns.cw.active;
+				ns.cw.apply();
 			}
 		} 
 	});
+	
+	ns.text = {}
+	ns.text.elem = document.createElement('div');
+	document.body.appendChild(ns.text.elem);
+	ns.text.elem.style.position = "absolute";
+	ns.text.elem.style.zIndex = "2147483647";
+	ns.text.elem.style.color = "white";
+	ns.text.elem.style.fontFamily = "monospace";
+	ns.text.render = function() {
+		ns.text.elem.innerText = "";
+		for (let i=0; i<slithers.length; i++) {
+			let s = slithers[i];
+			ns.text.elem.innerText += `[${i}] id=${s.id}`;
+			if (s.trap) ns.text.elem.innerText += " ====== TRAP ======";
+			ns.text.elem.innerText += '\n';
+		}
+	}
 
-	noslither.zoom = {};
-	noslither.zoom.active = true;
-	noslither.zoom.factor = 1;
-	noslither.zoom.apply = function() {
-		noslither.zoom.applying = true;
+	ns.zoom = {};
+	ns.zoom.active = true;
+	ns.zoom.factor = 1;
+	ns.zoom.apply = function() {
+		ns.zoom.applying = true;
 		resize();
 	}
 
 	document.addEventListener('wheel', e => {
-		noslither.zoom.factor *= e.deltaY > 0 ? 0.8 : 1.2;
-		if (noslither.zoom.factor < 0.2) noslither.zoom.factor = 0.2;
-		if (noslither.zoom.factor > 5) noslither.zoom.factor = 5;
-		noslither.zoom.apply();
+		ns.zoom.factor *= e.deltaY > 0 ? 0.8 : 1.2;
+		if (ns.zoom.factor < 0.2) ns.zoom.factor = 0.2;
+		if (ns.zoom.factor > 5) ns.zoom.factor = 5;
+		ns.zoom.apply();
 	});
 	
-	noslither.cw = {};
-	noslither.cw.active = true;
-	noslither.cw.elem = document.createElement('canvas');
-	noslither.cw.elem.style.position = "absolute";
-	noslither.cw.elem.style.left = "0px";
-	noslither.cw.elem.style.top = "0px";
-	noslither.cw.elem.style.width = "100vw";
-	noslither.cw.elem.style.height = "100vh";
-	noslither.cw.elem.style.pointerEvents = "none";
-	noslither.cw.elem.style.zIndex = "100";
-	document.body.appendChild(noslither.cw.elem);
-	noslither.cw.ctx = noslither.cw.elem.getContext('2d');
-	noslither.cw.fn = function() {
-		noslither.cw.ctx.clearRect(0, 0, noslither.cw.elem.width, noslither.cw.elem.height);
-		if (!noslither.active || !noslither.cw.active) return;
-		requestAnimationFrame(noslither.cw.fn);
+	ns.cw = {};
+	ns.cw.active = true;
+	ns.cw.elem = document.createElement('canvas');
+	ns.cw.elem.style.position = "absolute";
+	ns.cw.elem.style.left = "0px";
+	ns.cw.elem.style.top = "0px";
+	ns.cw.elem.style.width = "100vw";
+	ns.cw.elem.style.height = "100vh";
+	ns.cw.elem.style.pointerEvents = "none";
+	ns.cw.elem.style.zIndex = "100";
+	document.body.appendChild(ns.cw.elem);
+	ns.cw.ctx = ns.cw.elem.getContext('2d');
+	ns.cw.fn = function() {
+		ns.text.render();
+		ns.cw.ctx.clearRect(0, 0, ns.cw.elem.width, ns.cw.elem.height);
+		if (!ns.active || !ns.cw.active) return;
+		requestAnimationFrame(ns.cw.fn);
 		if (!playing) return;
 		
 		let ct = Date.now();
-		let secs = (ct - noslither.cw.lt) / 1000;
-		noslither.cw.lt = ct;
+		let secs = (ct - ns.cw.lt) / 1000;
+		ns.cw.lt = ct;
 		
 		let arcs = 0;
 		
@@ -81,15 +99,26 @@ if (window.noslither) {
 			let snake = slithers[i];
 			if (!snake) continue;
 			if (snake.id == slither.id) continue;
-			if (snake.dead_amt >= 0) continue;
+			if (snake.dead || slither.dead) continue;
 			
 			let angs = [];
 
-			for (let j=0; j<snake.pts.length; j++) {
+			let rl = snake.cfl;
+			let first = true;
+			
+			for (let j=snake.pts.length-1; j>=0; j--) {
+				if (first) {
+					rl -= (snake.chl || 0) + (snake.fchl || 0);
+					first = false;
+				} else {
+					rl -= 1;
+				}
+				if (rl < 0) break;
+				
 				let pt = snake.pts[j];
 				
-				let dx = pt.xx - slither.xx;
-				let dy = pt.yy - slither.yy;
+				let dx = pt.xx+pt.fx - (slither.xx+slither.fx);
+				let dy = pt.yy+pt.fy - (slither.yy+slither.fy);
 				
 				let ang = (Math.atan2(dy, dx) + 2 * Math.PI) % (2 * Math.PI);
 				
@@ -117,28 +146,30 @@ if (window.noslither) {
 			}
 			
 			if (maxDiff < Math.PI) {
+				snake.trap = true;
 				let rad = Math.min(window.innerWidth, window.innerHeight) / 4;
 				rad *= 1 + 0.2 * arcs;
 				
-				noslither.cw.ctx.beginPath();
-				noslither.cw.ctx.arc(
+				ns.cw.ctx.beginPath();
+				ns.cw.ctx.arc(
 					window.innerWidth/2,
 					window.innerHeight/2,
 					rad,
 					maxHigher,
 					maxLower
 				);
-				noslither.cw.ctx.strokeStyle = snake.cs;
-				noslither.cw.ctx.lineWidth = 4;
-				noslither.cw.ctx.stroke();
+				ns.cw.ctx.strokeStyle = snake.cs;
+				ns.cw.ctx.lineWidth = 4;
+				ns.cw.ctx.lineCap = "round";
+				ns.cw.ctx.stroke();
 				
-				noslither.cw.ctx.beginPath();
+				ns.cw.ctx.beginPath();
 				for (let i=0; i<angs.length; i++) {
-					noslither.cw.ctx.moveTo(
+					ns.cw.ctx.moveTo(
 						window.innerWidth/2 + Math.cos(angs[i]) * rad,
 						window.innerHeight/2 + Math.sin(angs[i]) * rad
 					);
-					noslither.cw.ctx.arc(
+					ns.cw.ctx.arc(
 						window.innerWidth/2 + Math.cos(angs[i]) * rad,
 						window.innerHeight/2 + Math.sin(angs[i]) * rad,
 						10,
@@ -146,38 +177,40 @@ if (window.noslither) {
 						2 * Math.PI
 					);
 				}
-				noslither.cw.ctx.fillStyle = snake.cs;
-				noslither.cw.ctx.fill();
+				ns.cw.ctx.fillStyle = snake.cs;
+				//ns.cw.ctx.fill();
 				
 				arcs++;
+			} else {
+				snake.trap = false;
 			}
 		}
 
 	}
-	noslither.cw.apply = function() {
-		noslither.cw.resize();
-		noslither.cw.lt = Date.now();
-		if (noslither.active && noslither.cw.active) {
-			requestAnimationFrame(noslither.cw.fn);
+	ns.cw.apply = function() {
+		ns.cw.resize();
+		ns.cw.lt = Date.now();
+		if (ns.active && ns.cw.active) {
+			requestAnimationFrame(ns.cw.fn);
 		}
 	}
-	noslither.cw.resize = function() {
-		noslither.cw.elem.width = window.innerWidth;
-		noslither.cw.elem.height = window.innerHeight;
+	ns.cw.resize = function() {
+		ns.cw.elem.width = window.innerWidth;
+		ns.cw.elem.height = window.innerHeight;
 	}
-	window.addEventListener("resize", noslither.cw.resize);
+	window.addEventListener("resize", ns.cw.resize);
 	
-	noslither.bot = {};
-	noslither.bot.active = false;
-	noslither.bot.food = null;
-	noslither.bot.fn = function() {
-		if (!noslither.active || !noslither.bot.active) {
+	ns.bot = {};
+	ns.bot.active = false;
+	ns.bot.food = null;
+	ns.bot.fn = function() {
+		if (!ns.active || !ns.bot.active) {
 			kd_r = false;
 			kd_l = false;
-			noslither.bot.food = null;
+			ns.bot.food = null;
 			return;
 		}
-		requestAnimationFrame(noslither.bot.fn);
+		requestAnimationFrame(ns.bot.fn);
 		if (!playing) return;
 
 		let trad = slither.sp / (mamu * slither.scang * slither.spang) / 4;
@@ -341,9 +374,9 @@ if (window.noslither) {
 			}
 		}
 	}
-	noslither.bot.apply = function() {
-		if (noslither.active && noslither.bot.active) {
-			requestAnimationFrame(noslither.bot.fn);
+	ns.bot.apply = function() {
+		if (ns.active && ns.bot.active) {
+			requestAnimationFrame(ns.bot.fn);
 		}
 	}
 
@@ -351,10 +384,10 @@ if (window.noslither) {
 		ww = Math.ceil(window.innerWidth);
 		hh = Math.ceil(window.innerHeight);
 
-		if (ww != lww || hh != lhh || noslither.zoom.applying) {
+		if (ww != lww || hh != lhh || ns.zoom.applying) {
 			lww = ww;
 			lhh = hh;
-			noslither.zoom.applying = false;
+			ns.zoom.applying = false;
 			svl_bg.style.width = ww + "px";
 			svl_bg.style.height = hh + "px";
 			svl.style.left = Math.round(ww / 2 - svlww / 2) + "px";
@@ -421,9 +454,9 @@ if (window.noslither) {
 				nmww = Math.ceil(nmww * 1500 / nmhh);
 				nmhh = 1500
 			}
-			if (noslither.active && noslither.zoom.active) {
-				nmww /= noslither.zoom.factor;
-				nmhh /= noslither.zoom.factor;
+			if (ns.active && ns.zoom.active) {
+				nmww /= ns.zoom.factor;
+				nmhh /= ns.zoom.factor;
 			}
 			if (hh < 560) lgbsc = Math.max(50, hh) / 560;
 			else lgbsc = 1;
@@ -459,5 +492,5 @@ if (window.noslither) {
 
 });
 
-noslither.apply();
+ns.apply();
 console.log('noslither loaded successfully');
