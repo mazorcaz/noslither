@@ -99,6 +99,8 @@ ns.cw.heads = {};
 ns.cw.dheads = {};
 ns.cw.rads = {};
 ns.cw.drads = {};
+ns.cw.levels = {};
+ns.cw.dlevels = {};
 ns.cw.threats = {};
 ns.cw.anims = new Set();
 ns.cw.lt = Date.now();
@@ -113,6 +115,8 @@ ns.cw.fn = function() {
 	let secs = (ct - ns.cw.lt) / 1000;
 	if (secs > 0.1) secs = 0.1;
 	ns.cw.lt = ct;
+
+	let arcs = 0;
 	
 	for (let i=0; i<slithers.length; i++) {
 		let snake = slithers[i];
@@ -189,6 +193,7 @@ ns.cw.fn = function() {
 			if (ns.cw.ends[snake.id] === undefined) ns.cw.ends[snake.id] = middle;
 			if (ns.cw.heads[snake.id] === undefined) ns.cw.heads[snake.id] = middle;
 			if (ns.cw.rads[snake.id] == undefined) ns.cw.rads[snake.id] = 0;
+			if (ns.cw.levels[snake.id] == undefined) ns.cw.levels[snake.id] = arcs;
 			
 			ns.cw.dstarts[snake.id] = maxLower;
 			ns.cw.dends[snake.id] = maxHigher;
@@ -199,6 +204,9 @@ ns.cw.fn = function() {
 			ns.cw.dheads[snake.id] = sang;
 			
 			ns.cw.drads[snake.id] = 15;
+			ns.cw.dlevels[snake.id] = arcs;
+			
+			arcs++;
 		} else {
 			ns.cw.threats[snake.id] = false;
 			let close = (ns.cw.dstarts[snake.id] - ns.cw.dends[snake.id] + 2*Math.PI) % (2*Math.PI);
@@ -207,10 +215,9 @@ ns.cw.fn = function() {
 			ns.cw.dends[snake.id] = close;
 			ns.cw.dheads[snake.id] = close;
 			ns.cw.drads[snake.id] = 0;
+			ns.cw.dlevels[snake.id] = arcs;
 		}
 	}
-
-	let arcs = 0;
 	
 	for (const id of ns.cw.anims) {
 		let snake = ns.cw.snakes[id];
@@ -219,22 +226,25 @@ ns.cw.fn = function() {
 				ns.cw.starts[id] == ns.cw.dstarts[id] &&
 				ns.cw.ends[id] == ns.cw.dends[id] &&
 				ns.cw.heads[id] == ns.cw.dheads[id] &&
-				ns.cw.rads[id] == ns.cw.drads[id]
+				ns.cw.rads[id] == ns.cw.drads[id] &&
+				ns.cw.levels[id] == ns.cw.dlevels[id]
 		)) {
 			ns.cw.starts[snake.id] = undefined;
 			ns.cw.ends[snake.id] = undefined;
 			ns.cw.heads[snake.id] = undefined;
 			ns.cw.rads[snake.id] = undefined;
+			ns.cw.levels[snake.id] = undefined;
 			ns.cw.dstarts[snake.id] = undefined;
 			ns.cw.dends[snake.id] = undefined;
 			ns.cw.dheads[snake.id] = undefined;
 			ns.cw.drads[snake.id] = undefined;
+			ns.cw.dlevels[snake.id] = undefined;
 			ns.cw.anims.delete(id);
 			continue;
 		}
 		
 		let rad = Math.min(window.innerWidth, window.innerHeight) / 4;
-		rad *= 1 + 0.2 * arcs;
+		rad *= 1 + 0.2 * ns.cw.levels[id];
 		
 		ns.cw.ctx.beginPath();
 		ns.cw.ctx.arc(
@@ -293,10 +303,17 @@ ns.cw.fn = function() {
 		} else {
 			let inc = secs * Math.abs(drad) / time;
 			inc = drad < 0 ? Math.max(drad * 0.5, -inc) : Math.min(drad * 0.5, inc);
-			ns.cw.rads[id] = ns.cw.rads[id] + inc;
+			ns.cw.rads[id] += inc;
 		}
 		
-		arcs++;
+		let dlevel = ns.cw.dlevels[id] - ns.cw.levels[id];
+		if (Math.abs(dlevel) <= 0.01) {
+			ns.cw.levels[id] = ns.cw.dlevels[id];
+		} else {
+			let inc = secs * Math.abs(dlevel) / time;
+			inc = dlevel < 0 ? Math.max(dlevel * 0.5, -inc) : Math.min(dlevel * 0.5, inc);
+			ns.cw.levels[id] += inc;
+		}
 	}
 }
 ns.cw.apply = function() {
