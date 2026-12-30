@@ -332,6 +332,7 @@ window.addEventListener("resize", ns.cw.resize);
 ns.bot = {};
 ns.bot.active = false;
 ns.bot.food = null;
+ns.bot.buckets = new Uint16Array(256);
 ns.bot.fn = function() {
 	if (!ns.active || !ns.bot.active) {
 		kd_r = false;
@@ -344,16 +345,10 @@ ns.bot.fn = function() {
 
 	let trad = slither.sp / (mamu * slither.scang * slither.spang) / 4;
 	let tradSqr = trad * trad;
-
-	let minCost = Infinity;
-	let min = null;
 	
-	let leftc = 0;
-	let rightc = 0;
-	
-	let threatc = 0;
-	let threatx = 0;
-	let threaty = 0;
+	let threats = [];
+		
+	ns.bot.buckets.fill(65535);
 
 	for (let i=0; i<slithers.length; i++) {
 		let snake = slithers[i];
@@ -365,85 +360,91 @@ ns.bot.fn = function() {
 		let hdx = snake.xx - slither.xx;
 		let hdy = snake.yy - slither.yy;
 		let hdistance = Math.sqrt(hdx * hdx + hdy * hdy);
-		if (hdistance <= trad * 16 + partRad) {
-			threatc++;
-			threatx += hdx / hdistance;
-			threaty += hdy / hdistance;
-		}
 		
-		let buckets = new Uint8Array(64);
-
-		for (let j=0; j<snake.pts.length; j++) {
+		threats.push(snake);
+		
+		let rl = snake.cfl;
+		let first = true;
+		for (let j=snake.pts.length-1; j>=0; j--) {
+			if (first) {
+				rl -= (snake.chl || 0) + (snake.fchl || 0);
+			} else {
+				rl -= 1;
+			}
+			if (rl < 0) break;
 
 			let pt = snake.pts[j];
 			let dx = pt.xx - slither.xx;
 			let dy = pt.yy - slither.yy;
 			
 			let ang = (Math.atan2(dy, dx) + 2 * Math.PI) % (2 * Math.PI);
-			let bid = Math.floor(ang * 64 / (2 * Math.PI)) & 63;
-			buckets[bid] = 1;
+			let bid = Math.floor(ang * 256 / (2 * Math.PI)) & 255;
 
-			let distance = Math.sqrt(dx ** 2 + dy ** 2);
+			let distance = Math.max(0, Math.sqrt(dx ** 2 + dy ** 2) - partRad);
+			if (distance < ns.bot.buckets[bid]) ns.bot.buckets[bid] = distance;
 			
 			let cos = Math.cos(slither.ang);
 			let sin = Math.sin(slither.ang);
 			let distanceLeftSqr = (slither.xx + sin * trad - pt.xx) ** 2 + (slither.yy - cos * trad - pt.yy) ** 2;
 			let distanceRightSqr = (slither.xx - sin * trad - pt.xx) ** 2 + (slither.yy + cos * trad - pt.yy) ** 2;
 			
-			let reach = trad + partRad + slither.sc * 29;
-			let reachSqr = reach * reach;
-
-			if (distanceLeftSqr <= reachSqr) {
-				leftc++;
-			}
-			if (distanceRightSqr <= reachSqr) {
-				rightc++;
-			}
-		}
-		
-		let curBlocked = 0;
-		let maxBlocked = 0;
-		let bestEndIndex = 0;
-		for (let k=0; k<128; k++) {
-			let i = k & 63;
-			if (buckets[i] === 1) {
-				curBlocked++;
-				if (curBlocked > maxBlocked) {
-					maxBlocked = curBlocked;
-					bestEndIndex = i;
-				}
-			} else {
-				curBlocked = 0;
-			}
-		}
-		maxBlocked = Math.min(maxBlocked, 64);
-		
-		if (maxBlocked >= 32) {
-			console.log("encircled");
-			let ang = (bestEndIndex - maxBlocked/2 + 64) % 64;
-			ang = ang / 32 * Math.PI;
-			threatx += Math.cos(ang);
-			threaty += Math.sin(ang);
-			threatc++;
+			first = false;
 		}
 	}
-
-	if (leftc && rightc) {
-		console.log('escaping');
-		if (rightc <= leftc) {
+	
+	let valid = false;
+	let bestang = 0;
+	let best_closest_sd2 = 0;
+	
+	for (let x=-4000; x<=4000; x+=40) {
+		for (let y=-4000; y<=4000; y+=40) {
+			let d2 = x * x + y * y;
+			
+			let ang = (Math.atan2(y, x) + 2 * Math.PI) % (2*Math.PI);
+			let bid = Math.floor(ang * 256 / (2 * Math.PI)) & 255;
+			
+			if (ns.bot.buckets[bid] * ns.bot.buckets[bid] > d2) {
+				let xx = slither.xx + x;
+				let yy = slither.yy + y;
+				
+				let add = true;
+				let closest_sd2 = Infinity;
+				
+				for (let i=0; i<threats.length; i++) {
+					let snake = threats[i];
+					let sd2 = (snake.xx - xx) ** 2 + (snake.yy - yy) ** 2;
+					if (sd2 < closest_sd2) closest_sd2 = sd2;
+					if (sd2 <= d2 * 2) {
+						add = false;
+					}
+				}
+				
+				if (add && closest_sd2 > best_closest_sd2) {
+					best_closest_sd2 = closest_sd2;
+					bestang = ang;
+					valid = true;
+				}
+			}
+		}
+	}
+	
+	if (valid) {
+		let sdiff = (bestang - slither.ang + 3*Math.PI) % (2*Math.PI) - Math.PI;
+		if (Math.abs(sdiff) < 0.5) {
+			kd_l = false;
+			kd_r = false;
+		} else if (sdiff > 0) {
 			kd_l = false;
 			kd_r = true;
 		} else {
 			kd_r = false;
 			kd_l = true;
 		}
-		return;
 	} else {
-		kd_l = false;
-		kd_r = false;
+		console.log('no valid destinations!!! YOU ARE DOOMED');
 	}
 	
-	if (threatc > 0) {
+	/*if (threatc > 0) {
 		let angle = Math.atan2(-threaty, -threatx);
 		let diff = (angle - slither.ang);
 		diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -501,7 +502,7 @@ ns.bot.fn = function() {
 			kd_r = false;
 			kd_l = true;
 		}
-	}
+	}*/
 }
 ns.bot.apply = function() {
 	if (ns.active && ns.bot.active) {
